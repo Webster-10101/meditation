@@ -1,112 +1,52 @@
-import { useApp, getAllTemplates, getTemplateById } from '../store';
-import type { Template } from '../types';
+import { FlowField } from './FlowField';
+import { useApp } from '../store';
 
-function getGreeting(): string {
-  const hour = new Date().getHours();
-  if (hour < 6) return 'Still night';
-  if (hour < 12) return 'Good morning';
-  if (hour < 17) return 'Good afternoon';
-  if (hour < 21) return 'Good evening';
-  return 'Late night';
-}
-
-function formatDuration(seconds: number): string {
-  const mins = Math.round(seconds / 60);
-  return `${mins}m`;
-}
-
-function formatDate(iso: string): string {
-  const d = new Date(iso);
-  const today = new Date();
-  const yesterday = new Date(today);
-  yesterday.setDate(yesterday.getDate() - 1);
-
-  if (d.toDateString() === today.toDateString()) return 'Today';
-  if (d.toDateString() === yesterday.toDateString()) return 'Yesterday';
-  return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
-}
-
-export function Home() {
-  const { state, dispatch } = useApp();
-  const allTemplates = getAllTemplates(state);
-  const lastTemplate = state.lastTemplateId
-    ? getTemplateById(state, state.lastTemplateId)
-    : null;
-
-  const quickTemplates = allTemplates.filter(t =>
-    ['quick-reset', 'mindfulness-basics', 'morning-sit', 'sound-meditation'].includes(t.id)
-      || !t.isBuiltIn
-  ).slice(0, 4);
-
-  const recentSessions = state.sessionHistory.slice(0, 3);
-
-  const startSession = (template: Template) => {
-    dispatch({ type: 'START_SESSION', template });
-  };
-
+export function Home({ onBegin }: { onBegin: () => void }) {
+  const { dispatch } = useApp();
   return (
-    <div className="home-screen">
-      <header className="home-header">
-        <h1 className="greeting">{getGreeting()}</h1>
-        <p className="home-subtitle">meditation</p>
-      </header>
+    <div className="screen home">
+      <FlowField />
+      <div className="home-veil" />
 
-      {lastTemplate && (
+      <div className="home-top">
         <button
-          className="quick-start"
-          onClick={() => startSession(lastTemplate)}
+          className="ghost-icon"
+          aria-label="Tracker"
+          onClick={() => dispatch({ type: 'NAVIGATE', view: 'tracker' })}
         >
-          <span className="quick-start-icon">▶</span>
-          <div className="quick-start-info">
-            <span className="quick-start-name">{lastTemplate.name}</span>
-            <span className="quick-start-duration">{formatDuration(lastTemplate.totalDuration)}</span>
-          </div>
+          {/* soft dotted-calendar glyph */}
+          <svg width="20" height="20" viewBox="0 0 20 20" fill="none">
+            <circle cx="4" cy="4" r="1.5" fill="currentColor" />
+            <circle cx="10" cy="4" r="1.5" fill="currentColor" opacity="0.5" />
+            <circle cx="16" cy="4" r="1.5" fill="currentColor" opacity="0.5" />
+            <circle cx="4" cy="10" r="1.5" fill="currentColor" opacity="0.5" />
+            <circle cx="10" cy="10" r="1.5" fill="currentColor" />
+            <circle cx="16" cy="10" r="1.5" fill="currentColor" opacity="0.5" />
+            <circle cx="4" cy="16" r="1.5" fill="currentColor" opacity="0.5" />
+            <circle cx="10" cy="16" r="1.5" fill="currentColor" opacity="0.5" />
+            <circle cx="16" cy="16" r="1.5" fill="currentColor" />
+          </svg>
         </button>
-      )}
+        <button
+          className="ghost-icon"
+          aria-label="Settings"
+          onClick={() => dispatch({ type: 'NAVIGATE', view: 'settings' })}
+        >
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.4">
+            <circle cx="12" cy="12" r="3" />
+            <path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 11-2.83 2.83l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 11-4 0v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 11-2.83-2.83l.06-.06a1.65 1.65 0 00.33-1.82 1.65 1.65 0 00-1.51-1H3a2 2 0 110-4h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 112.83-2.83l.06.06a1.65 1.65 0 001.82.33H9a1.65 1.65 0 001-1.51V3a2 2 0 114 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 112.83 2.83l-.06.06a1.65 1.65 0 00-.33 1.82V9a1.65 1.65 0 001.51 1H21a2 2 0 110 4h-.09a1.65 1.65 0 00-1.51 1z" />
+          </svg>
+        </button>
+      </div>
 
-      <section className="home-section">
-        <div className="section-header">
-          <h2 className="section-title">Sessions</h2>
-          <button
-            className="section-link"
-            onClick={() => dispatch({ type: 'NAVIGATE', view: 'templates' })}
-          >
-            All →
-          </button>
-        </div>
-
-        <div className="template-grid">
-          {quickTemplates.map(t => (
-            <button
-              key={t.id}
-              className="template-tile"
-              onClick={() => startSession(t)}
-            >
-              <span className="tile-icon">{t.icon}</span>
-              <span className="tile-name">{t.name}</span>
-              <span className="tile-duration">{formatDuration(t.totalDuration)}</span>
-            </button>
-          ))}
-        </div>
-      </section>
-
-      {recentSessions.length > 0 && (
-        <section className="home-section">
-          <h2 className="section-title">Recent</h2>
-          <div className="recent-list">
-            {recentSessions.map(s => (
-              <div key={s.id} className="recent-item">
-                <span className="recent-date">{formatDate(s.completedAt)}</span>
-                <span className="recent-name">{s.templateName}</span>
-                <span className="recent-meta">
-                  {formatDuration(s.totalDuration)}
-                  {s.completed ? ' ✓' : ''}
-                </span>
-              </div>
-            ))}
-          </div>
-        </section>
-      )}
+      <div className="home-center">
+        <h1 className="wordmark">Journeys</h1>
+        <p className="home-tagline">a quiet bell, at no fixed hour</p>
+        <button className="begin-btn" onClick={onBegin}>
+          <span className="begin-ring" />
+          <span className="begin-label">Begin</span>
+        </button>
+      </div>
     </div>
   );
 }

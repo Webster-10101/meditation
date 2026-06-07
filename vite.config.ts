@@ -8,13 +8,13 @@ export default defineConfig({
     VitePWA({
       registerType: 'autoUpdate',
       manifest: {
-        name: 'Meditate',
-        short_name: 'Meditate',
-        description: 'Structured meditation timer',
+        name: 'Journeys',
+        short_name: 'Journeys',
+        description: 'A quiet bell, at no fixed hour — self-directed meditation.',
         start_url: '/',
         display: 'standalone',
-        background_color: '#0a0a0f',
-        theme_color: '#0a0a0f',
+        background_color: '#070910',
+        theme_color: '#070910',
         orientation: 'portrait',
         icons: [
           { src: '/icon-192.png', sizes: '192x192', type: 'image/png' },

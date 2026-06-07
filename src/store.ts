@@ -1,17 +1,15 @@
 import { createContext, useContext } from 'react';
-import type { AppState, AppAction, ActiveSession } from './types';
-import { builtInTemplates } from './data/templates';
+import type { AppState, AppAction } from './types';
+import { DEFAULT_SETTINGS } from './data/defaults';
 
-const STORAGE_KEY = 'meditation-state';
+const STORAGE_KEY = 'bells-state-v1';
 
 export const initialState: AppState = {
   view: 'home',
-  customTemplates: [],
-  sessionHistory: [],
-  lastTemplateId: null,
-  editingTemplateId: null,
-  activeSession: null,
-  lastCompletedSession: null,
+  settings: DEFAULT_SETTINGS,
+  history: [],
+  lastDurationSec: null,
+  lastCompleted: false,
 };
 
 export function appReducer(state: AppState, action: AppAction): AppState {
@@ -19,190 +17,38 @@ export function appReducer(state: AppState, action: AppAction): AppState {
     case 'NAVIGATE':
       return { ...state, view: action.view };
 
-    case 'START_SESSION': {
-      const now = Date.now();
-      const session: ActiveSession = {
-        templateId: action.template.id,
-        template: action.template,
-        currentSegmentIndex: 0,
-        segmentStartedAt: now,
-        sessionStartedAt: now,
-        elapsedInSegment: 0,
-        totalElapsed: 0,
-        isPaused: false,
-        pausedAt: null,
-        isComplete: false,
-      };
-      return {
-        ...state,
-        view: 'session',
-        activeSession: session,
-        lastTemplateId: action.template.id,
-      };
-    }
+    case 'UPDATE_SETTINGS':
+      return { ...state, settings: { ...state.settings, ...action.patch } };
 
-    case 'TICK': {
-      if (!state.activeSession || state.activeSession.isPaused) return state;
-      const s = state.activeSession;
-      const segment = s.template.segments[s.currentSegmentIndex];
-      const elapsedInSegment = (action.now - s.segmentStartedAt) / 1000;
-      const totalElapsed = (action.now - s.sessionStartedAt) / 1000;
-
-      if (elapsedInSegment >= segment.duration) {
-        // Check if this is the last segment
-        if (s.currentSegmentIndex >= s.template.segments.length - 1) {
-          return {
-            ...state,
-            activeSession: { ...s, elapsedInSegment: segment.duration, totalElapsed, isComplete: true },
-          };
-        }
-        // Auto-advance to next segment
-        return {
-          ...state,
-          activeSession: {
-            ...s,
-            currentSegmentIndex: s.currentSegmentIndex + 1,
-            segmentStartedAt: action.now,
-            elapsedInSegment: 0,
-            totalElapsed,
-          },
-        };
-      }
-
-      return {
-        ...state,
-        activeSession: { ...s, elapsedInSegment, totalElapsed },
-      };
-    }
-
-    case 'NEXT_SEGMENT': {
-      if (!state.activeSession) return state;
-      const s = state.activeSession;
-      if (s.currentSegmentIndex >= s.template.segments.length - 1) {
-        return {
-          ...state,
-          activeSession: { ...s, isComplete: true },
-        };
-      }
-      return {
-        ...state,
-        activeSession: {
-          ...s,
-          currentSegmentIndex: s.currentSegmentIndex + 1,
-          segmentStartedAt: Date.now(),
-          elapsedInSegment: 0,
-        },
-      };
-    }
-
-    case 'PAUSE': {
-      if (!state.activeSession) return state;
-      return {
-        ...state,
-        activeSession: { ...state.activeSession, isPaused: true, pausedAt: Date.now() },
-      };
-    }
-
-    case 'RESUME': {
-      if (!state.activeSession || state.activeSession.pausedAt === null) return state;
-      const s = state.activeSession;
-      const pauseDuration = Date.now() - (s.pausedAt as number);
-      return {
-        ...state,
-        activeSession: {
-          ...s,
-          isPaused: false,
-          pausedAt: null,
-          // Shift wall-clock anchors forward by pause duration
-          segmentStartedAt: s.segmentStartedAt + pauseDuration,
-          sessionStartedAt: s.sessionStartedAt + pauseDuration,
-        },
-      };
-    }
-
-    case 'END_SESSION': {
-      if (!state.activeSession) return state;
-      const s = state.activeSession;
-      const record = {
-        id: crypto.randomUUID(),
-        templateId: s.templateId,
-        templateName: s.template.name,
-        completedAt: new Date().toISOString(),
-        totalDuration: Math.round(s.totalElapsed),
-        completed: false,
-      };
-      return {
-        ...state,
-        view: 'home',
-        activeSession: null,
-        lastCompletedSession: null,
-        sessionHistory: [record, ...state.sessionHistory].slice(0, 50),
-      };
-    }
-
-    case 'COMPLETE_SESSION': {
-      if (!state.activeSession) return state;
-      const s = state.activeSession;
-      const record = {
-        id: crypto.randomUUID(),
-        templateId: s.templateId,
-        templateName: s.template.name,
-        completedAt: new Date().toISOString(),
-        totalDuration: Math.round(s.totalElapsed),
-        completed: true,
-        mood: action.mood,
-      };
+    case 'RECORD_SESSION':
       return {
         ...state,
         view: 'complete',
-        activeSession: null,
-        lastCompletedSession: record,
-        sessionHistory: [record, ...state.sessionHistory].slice(0, 50),
+        lastDurationSec: action.record.durationSec,
+        lastCompleted: action.record.completed,
+        history: [action.record, ...state.history].slice(0, 365),
       };
-    }
-
-    case 'SAVE_TEMPLATE': {
-      const existing = state.customTemplates.findIndex(t => t.id === action.template.id);
-      const templates = [...state.customTemplates];
-      if (existing >= 0) {
-        templates[existing] = action.template;
-      } else {
-        templates.push(action.template);
-      }
-      return { ...state, customTemplates: templates, editingTemplateId: null, view: 'templates' };
-    }
-
-    case 'DELETE_TEMPLATE':
-      return {
-        ...state,
-        customTemplates: state.customTemplates.filter(t => t.id !== action.id),
-      };
-
-    case 'EDIT_TEMPLATE':
-      return { ...state, editingTemplateId: action.id, view: action.id ? 'editor' : 'editor' };
 
     case 'HYDRATE':
-      return { ...state, ...action.state };
+      return {
+        ...state,
+        ...action.state,
+        // Merge settings so new fields fall back to defaults.
+        settings: { ...DEFAULT_SETTINGS, ...(action.state.settings ?? {}) },
+        view: 'home',
+      };
 
     default:
       return state;
   }
 }
 
-export function getAllTemplates(state: AppState) {
-  return [...builtInTemplates, ...state.customTemplates];
-}
-
-export function getTemplateById(state: AppState, id: string) {
-  return getAllTemplates(state).find(t => t.id === id);
-}
-
 export function saveToStorage(state: AppState) {
   try {
-    const { customTemplates, sessionHistory, lastTemplateId } = state;
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({ customTemplates, sessionHistory, lastTemplateId }));
+    const { settings, history } = state;
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ settings, history }));
   } catch {
-    // Storage full or unavailable — fail silently
+    // Storage full or unavailable — fail silently.
   }
 }
 

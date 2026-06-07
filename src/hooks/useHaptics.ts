@@ -8,8 +8,8 @@ export function useHaptics() {
   }, []);
 
   return {
-    segmentTransition: () => vibrate([100, 50, 100]),
-    sessionComplete: () => vibrate([100, 50, 100, 50, 200]),
-    tap: () => vibrate(30),
+    bell: () => vibrate(40),
+    start: () => vibrate([60, 40, 60]),
+    end: () => vibrate([80, 50, 80, 50, 160]),
   };
 }

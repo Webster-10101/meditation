@@ -1,154 +1,120 @@
-import { useEffect, useRef, useCallback, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useApp } from '../store';
-import { useTimer } from '../hooks/useTimer';
-import { useAudio } from '../hooks/useAudio';
-import { useHaptics } from '../hooks/useHaptics';
+import { FlowField } from './FlowField';
+import { Prompt } from './Prompt';
+import { useSessionEngine } from '../hooks/useSessionEngine';
 import { useWakeLock } from '../hooks/useWakeLock';
-import { BreathingOrb } from './BreathingOrb';
-import { TimerRing } from './TimerRing';
-import { SegmentProgress } from './SegmentProgress';
+import { prompts } from '../data/prompts';
+import { writeMindfulSession } from '../platform/health';
+import type { useAudio } from '../hooks/useAudio';
+import type { useHaptics } from '../hooks/useHaptics';
+import type { useSpeech } from '../hooks/useSpeech';
 
-function formatTime(seconds: number): string {
-  const m = Math.floor(seconds / 60);
-  const s = Math.floor(seconds % 60);
-  return `${m}:${s.toString().padStart(2, '0')}`;
+interface SessionProps {
+  audio: ReturnType<typeof useAudio>;
+  haptics: ReturnType<typeof useHaptics>;
+  speech: ReturnType<typeof useSpeech>;
 }
 
-export function Session() {
+export function Session({ audio, haptics, speech }: SessionProps) {
   const { state, dispatch } = useApp();
-  const { play } = useAudio();
-  const haptics = useHaptics();
-  const session = state.activeSession;
-  const [transitioning, setTransitioning] = useState(false);
-  const [showStop, setShowStop] = useState(false);
-  const prevSegmentRef = useRef(0);
-  const stopTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const settings = state.settings;
 
-  useWakeLock(!!session && !session.isPaused);
+  const [prompt, setPrompt] = useState<string | null>(null);
+  const [promptKey, setPromptKey] = useState(0);
+  const [ending, setending] = useState(false);
+  const [controlsShown, setControlsShown] = useState(false);
 
-  const onTick = useCallback((now: number) => {
-    dispatch({ type: 'TICK', now });
-  }, [dispatch]);
+  const hideTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const endTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  useTimer(!!session && !session.isPaused && !session.isComplete, onTick);
+  const show = useCallback((text: string) => {
+    setPrompt(settings.showPrompts ? text : null);
+    setPromptKey(k => k + 1);
+    if (settings.readAloud) speech.speak(text);
+  }, [settings.showPrompts, settings.readAloud, speech]);
 
-  // Handle segment transitions
+  const finish = useCallback((durationSec: number, completed: boolean) => {
+    speech.cancel();
+    audio.endBell();
+    if (settings.haptics) haptics.end();
+    setending(true);
+    const record = {
+      id: crypto.randomUUID(),
+      startedAt: new Date(Date.now() - durationSec * 1000).toISOString(),
+      durationSec,
+      completed,
+    };
+    void writeMindfulSession(record);
+    endTimer.current = setTimeout(() => {
+      dispatch({ type: 'RECORD_SESSION', record });
+    }, 2200);
+  }, [audio, haptics, speech, settings.haptics, dispatch]);
+
+  const engine = useSessionEngine(settings, prompts, {
+    onStart: (p) => {
+      audio.startBell();
+      if (settings.haptics) haptics.start();
+      show(p);
+    },
+    onBell: (p) => {
+      audio.intervalBell(settings.bellVoice);
+      if (settings.haptics) haptics.bell();
+      show(p);
+    },
+    onComplete: finish,
+    onAbort: () => {
+      speech.cancel();
+      dispatch({ type: 'NAVIGATE', view: 'home' });
+    },
+  });
+
+  useWakeLock(engine.phase === 'settling' || engine.phase === 'running');
+
+  // Start the session when this screen mounts.
   useEffect(() => {
-    if (!session) return;
-    if (session.currentSegmentIndex !== prevSegmentRef.current) {
-      const prevSegment = session.template.segments[prevSegmentRef.current];
-      setTransitioning(true);
+    engine.start();
+    return () => {
+      if (hideTimer.current) clearTimeout(hideTimer.current);
+      if (endTimer.current) clearTimeout(endTimer.current);
+      speech.cancel();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
-      // Play transition sound from the segment we just left
-      setTimeout(() => {
-        play(prevSegment.transitionSound);
-        haptics.segmentTransition();
-      }, 300);
-
-      setTimeout(() => {
-        setTransitioning(false);
-      }, 800);
-
-      prevSegmentRef.current = session.currentSegmentIndex;
-    }
-  }, [session?.currentSegmentIndex, session?.template.segments, play, haptics, session]);
-
-  // Handle session complete
-  useEffect(() => {
-    if (session?.isComplete) {
-      play('bowl');
-      haptics.sessionComplete();
-      setTimeout(() => {
-        dispatch({ type: 'COMPLETE_SESSION' });
-      }, 2000);
-    }
-  }, [session?.isComplete, play, haptics, dispatch]);
-
-  if (!session) return null;
-
-  const segment = session.template.segments[session.currentSegmentIndex];
-  const segmentProgress = Math.min(session.elapsedInSegment / segment.duration, 1);
-  const remaining = Math.max(0, segment.duration - session.elapsedInSegment);
-  const totalRemaining = Math.max(0, session.template.totalDuration - session.totalElapsed);
-
-  const handlePauseResume = () => {
-    if (session.isPaused) {
-      dispatch({ type: 'RESUME' });
-      setShowStop(false);
-    } else {
-      dispatch({ type: 'PAUSE' });
-    }
-  };
-
-  const handleStopPress = () => {
-    stopTimerRef.current = setTimeout(() => {
-      setShowStop(true);
-    }, 500);
-  };
-
-  const handleStopRelease = () => {
-    if (stopTimerRef.current) clearTimeout(stopTimerRef.current);
-  };
-
-  const handleEnd = () => {
-    dispatch({ type: 'END_SESSION' });
+  const revealControls = () => {
+    if (ending) return;
+    setControlsShown(true);
+    if (hideTimer.current) clearTimeout(hideTimer.current);
+    hideTimer.current = setTimeout(() => setControlsShown(false), 4000);
   };
 
   return (
-    <div className={`session-screen ${session.isComplete ? 'completing' : ''}`}>
-      <SegmentProgress
-        segments={session.template.segments}
-        currentIndex={session.currentSegmentIndex}
-      />
+    <div
+      className={`screen session${ending ? ' is-ending' : ''}`}
+      onClick={revealControls}
+    >
+      <FlowField />
+      <div className="session-veil" />
 
-      <div className="session-visual">
-        <TimerRing progress={segmentProgress} />
-        <div className="orb-wrapper">
-          <BreathingOrb
-            segmentProgress={segmentProgress}
-            isPaused={session.isPaused}
-          />
-        </div>
-      </div>
-
-      <div className={`session-info ${transitioning ? 'transitioning' : ''}`}>
-        <h2 className="segment-name">{segment.name}</h2>
-        <p className="segment-instruction">{segment.instruction}</p>
-      </div>
-
-      <div className="session-controls">
-        <span className="time-remaining">{formatTime(remaining)}</span>
-
-        <button
-          className={`control-btn pause-btn ${session.isPaused ? 'is-paused' : ''}`}
-          onClick={handlePauseResume}
-          onMouseDown={!session.isPaused ? handleStopPress : undefined}
-          onMouseUp={handleStopRelease}
-          onMouseLeave={handleStopRelease}
-          onTouchStart={!session.isPaused ? handleStopPress : undefined}
-          onTouchEnd={handleStopRelease}
-          aria-label={session.isPaused ? 'Resume' : 'Pause'}
-        >
-          {session.isPaused ? (
-            <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor">
-              <polygon points="6,4 20,12 6,20" />
-            </svg>
-          ) : (
-            <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor">
-              <rect x="5" y="4" width="5" height="16" rx="1" />
-              <rect x="14" y="4" width="5" height="16" rx="1" />
-            </svg>
-          )}
-        </button>
-
-        <span className="time-total">{formatTime(totalRemaining)}</span>
-      </div>
-
-      {(showStop || session.isPaused) && (
-        <button className="stop-btn" onClick={handleEnd}>
-          End Session
-        </button>
+      {engine.phase === 'settling' && (
+        <p className="settle-hint">settling in…</p>
       )}
+
+      <div className="prompt-stage">
+        <Prompt text={ending ? null : prompt} promptKey={promptKey} />
+      </div>
+
+      <button
+        className={`end-pill${controlsShown ? ' shown' : ''}`}
+        onClick={(e) => {
+          e.stopPropagation();
+          engine.endNow();
+        }}
+        tabIndex={controlsShown ? 0 : -1}
+      >
+        End
+      </button>
     </div>
   );
 }

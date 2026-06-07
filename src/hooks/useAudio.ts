@@ -1,15 +1,19 @@
 import { useRef, useCallback } from 'react';
-
-type SoundType = 'bell' | 'bowl' | 'chime' | 'none';
+import type { SoundType } from '../types';
 
 const SOUND_CONFIG = {
-  bell: { freq: 880, harmonics: [1, 0.3, 0.15], decay: 2.5 },
-  bowl: { freq: 220, harmonics: [1, 0.5, 0.35, 0.2], decay: 4 },
-  chime: { freq: 660, harmonics: [1, 0.2, 0.1], decay: 1.8 },
+  bell: { freq: 880, harmonics: [1, 0.3, 0.15], decay: 2.8 },
+  bowl: { freq: 220, harmonics: [1, 0.5, 0.35, 0.2], decay: 4.5 },
+  chime: { freq: 660, harmonics: [1, 0.2, 0.1], decay: 2.0 },
 } as const;
 
 export function useAudio() {
   const ctxRef = useRef<AudioContext | null>(null);
+  const volumeRef = useRef(0.5);
+
+  const setVolume = useCallback((v: number) => {
+    volumeRef.current = Math.max(0, Math.min(1, v));
+  }, []);
 
   const getContext = useCallback(() => {
     if (!ctxRef.current) {
@@ -21,44 +25,64 @@ export function useAudio() {
     return ctxRef.current;
   }, []);
 
-  const play = useCallback((type: SoundType) => {
-    if (type === 'none') return;
+  /** Strike a single resonant tone. `at` is an absolute AudioContext time. */
+  const strike = useCallback(
+    (type: SoundType, opts?: { at?: number; gain?: number; freqScale?: number }) => {
+      const ctx = getContext();
+      const config = SOUND_CONFIG[type];
+      const at = opts?.at ?? ctx.currentTime;
+      const level = volumeRef.current * (opts?.gain ?? 1);
+      const baseFreq = config.freq * (opts?.freqScale ?? 1);
 
+      const master = ctx.createGain();
+      master.gain.setValueAtTime(0.0001, at);
+      master.gain.exponentialRampToValueAtTime(Math.max(0.0001, 0.4 * level), at + 0.01);
+      master.gain.exponentialRampToValueAtTime(0.0001, at + config.decay);
+      master.connect(ctx.destination);
+
+      config.harmonics.forEach((amplitude, i) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(baseFreq * (i + 1), at);
+        osc.detune.setValueAtTime(Math.random() * 4 - 2, at); // slight warmth
+        gain.gain.setValueAtTime(amplitude * 0.4, at);
+        gain.gain.exponentialRampToValueAtTime(0.0001, at + config.decay * (1 - i * 0.15));
+        osc.connect(gain);
+        gain.connect(master);
+        osc.start(at);
+        osc.stop(at + config.decay);
+      });
+    },
+    [getContext],
+  );
+
+  /** The opening strike — one warm bowl. */
+  const startBell = useCallback(() => {
+    strike('bowl', { gain: 0.9 });
+  }, [strike]);
+
+  /** An interval bell in the chosen voice. */
+  const intervalBell = useCallback(
+    (voice: SoundType) => {
+      strike(voice);
+    },
+    [strike],
+  );
+
+  /** The closing — three soft descending bowl tones, clearly different from the rest. */
+  const endBell = useCallback(() => {
     const ctx = getContext();
-    const config = SOUND_CONFIG[type];
-    const now = ctx.currentTime;
+    const t = ctx.currentTime;
+    strike('bowl', { at: t, gain: 0.9, freqScale: 1.0 });
+    strike('bowl', { at: t + 1.6, gain: 0.8, freqScale: 0.75 });
+    strike('bowl', { at: t + 3.4, gain: 0.7, freqScale: 0.5 });
+  }, [getContext, strike]);
 
-    // Master gain
-    const master = ctx.createGain();
-    master.gain.setValueAtTime(0.4, now);
-    master.gain.exponentialRampToValueAtTime(0.001, now + config.decay);
-    master.connect(ctx.destination);
-
-    // Create harmonics
-    config.harmonics.forEach((amplitude, i) => {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(config.freq * (i + 1), now);
-      // Slight detune for warmth
-      osc.detune.setValueAtTime(Math.random() * 4 - 2, now);
-
-      gain.gain.setValueAtTime(amplitude * 0.4, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + config.decay * (1 - i * 0.15));
-
-      osc.connect(gain);
-      gain.connect(master);
-
-      osc.start(now);
-      osc.stop(now + config.decay);
-    });
-  }, [getContext]);
-
-  // Warm up the audio context on first user interaction
+  /** Unlock the audio context on a user gesture (iOS requirement). */
   const warmUp = useCallback(() => {
     getContext();
   }, [getContext]);
 
-  return { play, warmUp };
+  return { startBell, intervalBell, endBell, warmUp, setVolume };
 }
