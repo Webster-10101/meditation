@@ -46,9 +46,11 @@ export function Session({ audio, haptics, speech }: SessionProps) {
       completed,
     };
     void writeMindfulSession(record);
+    // The descending end bell rings over ~3.4s + decay — let it finish ringing
+    // out and breathe before the screen changes, so the close feels intentional.
     endTimer.current = setTimeout(() => {
       dispatch({ type: 'RECORD_SESSION', record });
-    }, 2200);
+    }, 5200);
   }, [audio, haptics, speech, settings.haptics, dispatch]);
 
   const engine = useSessionEngine(settings, prompts, {
@@ -96,6 +98,10 @@ export function Session({ audio, haptics, speech }: SessionProps) {
     >
       <FlowField />
       <div className="session-veil" />
+
+      {!ending && (engine.phase === 'settling' || engine.phase === 'running') && (
+        <div className="active-dot" aria-label="session active" role="status" />
+      )}
 
       {engine.phase === 'settling' && (
         <p className="settle-hint">settling in…</p>

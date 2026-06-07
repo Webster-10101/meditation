@@ -202,6 +202,29 @@ button {
 /* ─── SESSION ─── */
 .session { cursor: default; }
 
+/* Quiet "still breathing" cue — confirms the sit is live when eyes open. */
+.active-dot {
+  position: absolute;
+  z-index: 4;
+  top: calc(var(--safe-top) + 26px);
+  left: 50%;
+  width: 7px;
+  height: 7px;
+  margin-left: -3.5px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 10px rgba(159, 208, 207, 0.5);
+  animation: activeBreath 5.5s ease-in-out infinite;
+  pointer-events: none;
+}
+
+@keyframes activeBreath {
+  0%, 100% { opacity: 0.22; transform: scale(0.85); }
+  50% { opacity: 0.85; transform: scale(1.15); }
+}
+
+.session.is-ending .active-dot { opacity: 0; transition: opacity 1s ease; }
+
 .settle-hint {
   position: absolute;
   z-index: 3;

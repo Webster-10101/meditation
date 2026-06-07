@@ -91,6 +91,14 @@ export function Settings() {
 
           <div className="set-row">
             <div className="set-label">
+              <span className="set-name">First check-in</span>
+              <span className="set-sub">fixed gap after the opening bell</span>
+            </div>
+            <Stepper value={s.firstIntervalSec} onChange={(v) => patch({ firstIntervalSec: v })} min={30} max={300} step={15} format={clock} />
+          </div>
+
+          <div className="set-row">
+            <div className="set-label">
               <span className="set-name">Bells no sooner than</span>
               <span className="set-sub">shortest gap between bells</span>
             </div>

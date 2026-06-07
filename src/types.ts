@@ -4,6 +4,7 @@ export type View = 'home' | 'session' | 'complete' | 'settings' | 'tracker';
 
 export interface Settings {
   settleSec: number;
+  firstIntervalSec: number; // fixed gap after the opening check-in bell
   minIntervalSec: number;
   maxIntervalSec: number;
   minTotalSec: number;

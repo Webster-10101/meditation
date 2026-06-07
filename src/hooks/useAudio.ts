@@ -79,9 +79,17 @@ export function useAudio() {
     strike('bowl', { at: t + 3.4, gain: 0.7, freqScale: 0.5 });
   }, [getContext, strike]);
 
-  /** Unlock the audio context on a user gesture (iOS requirement). */
+  /** Unlock the audio context on a user gesture (iOS requirement).
+   * Resuming alone is unreliable on iOS Safari — you must actually play a
+   * (silent) buffer synchronously inside the gesture to open the output. */
   const warmUp = useCallback(() => {
-    getContext();
+    const ctx = getContext();
+    const buffer = ctx.createBuffer(1, 1, 22050);
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+    source.connect(ctx.destination);
+    source.start(0);
+    if (ctx.state === 'suspended') void ctx.resume();
   }, [getContext]);
 
   return { startBell, intervalBell, endBell, warmUp, setVolume };

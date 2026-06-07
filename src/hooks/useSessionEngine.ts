@@ -39,6 +39,7 @@ export function useSessionEngine(
   const totalRef = useRef(0); // chosen total length, seconds (never shown)
   const introIdxRef = useRef(0);
   const lastPoolRef = useRef(-1);
+  const bellsFiredRef = useRef(0); // interval bells rung since the start bell
 
   const clearTimer = () => {
     if (timerRef.current !== null) {
@@ -76,13 +77,18 @@ export function useSessionEngine(
     const s = settingsRef.current;
     const elapsed = (Date.now() - runStartRef.current) / 1000;
     const remaining = totalRef.current - elapsed;
-    const gap = randRange(s.minIntervalSec, s.maxIntervalSec);
+    // The opening check-in lands at a fixed, shorter gap; everything after is random.
+    const gap =
+      bellsFiredRef.current === 0
+        ? s.firstIntervalSec
+        : randRange(s.minIntervalSec, s.maxIntervalSec);
 
     if (gap >= remaining - 0.5) {
       // The next bell would fall at/after the end — go straight to the end bell.
       timerRef.current = setTimeout(() => fireEnd(true), Math.max(0, remaining * 1000));
     } else {
       timerRef.current = setTimeout(() => {
+        bellsFiredRef.current += 1;
         cbRef.current.onBell(nextPrompt());
         scheduleNextRef.current();
       }, gap * 1000);
@@ -95,6 +101,7 @@ export function useSessionEngine(
     const s = settingsRef.current;
     introIdxRef.current = 0;
     lastPoolRef.current = -1;
+    bellsFiredRef.current = 0;
     totalRef.current = randRange(s.minTotalSec, s.maxTotalSec);
     setPhase('settling');
 
