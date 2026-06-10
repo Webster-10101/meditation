@@ -16,11 +16,13 @@ export function useAudio() {
   }, []);
 
   const getContext = useCallback(() => {
-    if (!ctxRef.current) {
+    if (!ctxRef.current || ctxRef.current.state === 'closed') {
       ctxRef.current = new AudioContext();
     }
-    if (ctxRef.current.state === 'suspended') {
-      ctxRef.current.resume();
+    // iOS reports a non-standard 'interrupted' state after a call/alarm/Siri,
+    // so resume on anything that isn't running, not just 'suspended'.
+    if (ctxRef.current.state !== 'running') {
+      ctxRef.current.resume().catch(() => {});
     }
     return ctxRef.current;
   }, []);

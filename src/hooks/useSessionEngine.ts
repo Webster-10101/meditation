@@ -117,6 +117,20 @@ export function useSessionEngine(
   const phaseRef = useRef<EnginePhase>(phase);
   useEffect(() => { phaseRef.current = phase; }, [phase]);
 
+  // If the screen sleeps mid-sit the timeout chain freezes and only resumes
+  // (late) on wake. On return, end gracefully if the sit ran past its chosen
+  // total while frozen, rather than carrying on as if nothing happened.
+  useEffect(() => {
+    const onVisibility = () => {
+      if (document.visibilityState !== 'visible') return;
+      if (phaseRef.current !== 'running') return;
+      const elapsed = (Date.now() - runStartRef.current) / 1000;
+      if (elapsed >= totalRef.current) fireEnd(true);
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => document.removeEventListener('visibilitychange', onVisibility);
+  }, [fireEnd]);
+
   /** End deliberately. During settle → abort silently; while running → end early. */
   const endNow = useCallback(() => {
     const current = phaseRef.current;
