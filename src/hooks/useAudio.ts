@@ -72,13 +72,18 @@ export function useAudio() {
     [strike],
   );
 
-  /** The closing — three soft descending bowl tones, clearly different from the rest. */
+  /** The closing — a four-tone descending cadence that resolves an octave below.
+   * The extra low resolving tone makes this unmistakably "the end" eyes-closed,
+   * vs the single strike of an interval bell. Tighter spacing reads as one
+   * phrase, not separate strikes. Final tone starts at 3.4s, inside the 5.2s
+   * linger before the Complete screen. */
   const endBell = useCallback(() => {
     const ctx = getContext();
     const t = ctx.currentTime;
     strike('bowl', { at: t, gain: 0.9, freqScale: 1.0 });
-    strike('bowl', { at: t + 1.6, gain: 0.8, freqScale: 0.75 });
-    strike('bowl', { at: t + 3.4, gain: 0.7, freqScale: 0.5 });
+    strike('bowl', { at: t + 1.2, gain: 0.8, freqScale: 0.75 });
+    strike('bowl', { at: t + 2.4, gain: 0.75, freqScale: 0.5 });
+    strike('bowl', { at: t + 3.4, gain: 0.85, freqScale: 0.375 });
   }, [getContext, strike]);
 
   /** Unlock the audio context on a user gesture (iOS requirement).

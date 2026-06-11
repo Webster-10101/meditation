@@ -7,6 +7,7 @@ import { useCallback, useRef } from 'react';
  */
 export function useSpeech() {
   const voiceRef = useRef<SpeechSynthesisVoice | null>(null);
+  const unlockedRef = useRef(false);
 
   const supported = typeof window !== 'undefined' && 'speechSynthesis' in window;
 
@@ -27,6 +28,17 @@ export function useSpeech() {
     pickVoice();
     // Some engines populate voices asynchronously.
     window.speechSynthesis.onvoiceschanged = pickVoice;
+    // iOS Safari only honours speechSynthesis if the FIRST speak() happens
+    // synchronously inside a user gesture. Our real speak() fires later from a
+    // timer (interval bells), which iOS classifies as non-user-initiated and
+    // silently drops — so nothing is ever read aloud. Speak an inaudible primer
+    // here (inside the Begin tap) to open the channel.
+    if (!unlockedRef.current) {
+      unlockedRef.current = true;
+      const primer = new SpeechSynthesisUtterance(' ');
+      primer.volume = 0;
+      window.speechSynthesis.speak(primer);
+    }
   }, [supported, pickVoice]);
 
   const speak = useCallback(
@@ -34,6 +46,8 @@ export function useSpeech() {
       if (!supported) return;
       pickVoice();
       window.speechSynthesis.cancel();
+      // iOS can leave the queue paused after cancel()/idle gaps — resume it.
+      if (window.speechSynthesis.paused) window.speechSynthesis.resume();
       // Newlines are visual line-breaks, not pauses — soften to commas.
       const spoken = text.replace(/\n+/g, ', ');
       const u = new SpeechSynthesisUtterance(spoken);
